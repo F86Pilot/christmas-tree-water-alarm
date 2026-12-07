@@ -1,4 +1,4 @@
-# Tree Water
+# Christmas Tree Water Alarm
 
 A Christmas tree water alarm. A float switch sits in the tree stand; when the water drops, a tiny ESP32-C3 shows **LOW!** on its OLED and sends a push notification to your phone through [ntfy](https://ntfy.sh). No account, no server, no app to write.
 
