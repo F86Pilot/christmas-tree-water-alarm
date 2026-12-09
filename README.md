@@ -4,7 +4,7 @@ A float switch sits in the tree stand. When the water drops, the board shows **L
 
 ![Build: ESP32-C3 OLED board and float switch in a 3D-printed stand](docs/build.jpg)
 
-There are two versions:
+There are three versions (the simplest, a buzzer with no WiFi, is [at the end](#offline-buzzer-version)):
 
 | | **M5StickC Plus** (easiest to give away) | **ESP32-C3 SuperMini** (cheapest) |
 |---|---|---|
@@ -39,6 +39,8 @@ Use either connector; the firmware watches both:
 | **Grove port** (white 4-pin socket on the bottom) | **G32** | **GND** (black) |
 
 Polarity doesn't matter. Don't use G0: if the float is closed at power-on, the stick boots into programming mode. G36 has no pull-up.
+
+> **Unplug USB before wiring, and never let a wire touch 5V, 5V IN, BAT or 3V3 on the header.** The battery keeps those pins live even when the stick looks off. A brief short from 5V out to GND can permanently damage the stick's power circuitry, and that's how we lost one.
 
 ### Flash
 
@@ -101,7 +103,30 @@ The WiFi transmit power is turned down to 8.5 dBm because many C3 SuperMini boar
 
 ---
 
-## Notifications (both versions)
+## Offline buzzer version
+
+The simplest build: an ESP32-C3 SuperMini, the float, and a $0.30 **active buzzer**. No WiFi, no phone, nothing to set up. Plug it into USB and it nags in the room.
+
+| Part | ESP32-C3 |
+|---|---|
+| Float switch | **GPIO 3** and **GND** |
+| Active buzzer, 2-pin (3 V, "active", not passive) | **+** (red / long leg) to **GPIO 4**, **−** to **GND** |
+| *or* 3-pin buzzer module | VCC to **3V3**, GND to **GND**, I/O to **GPIO 4** |
+
+```bash
+pio run -e buzzer -t upload
+```
+
+- **At power-on:** one chirp, which means the buzzer works.
+- **Water low (held 30 s):** 10 beeps right away, then 10 beeps **every 3 minutes** until it's filled. The OLED flashes `LOW!` and the blue LED blinks.
+- **Refilled:** two chirps, then quiet.
+- **BOOT button:** while low, mutes for 1 hour. Otherwise, sends a test beep.
+
+If your buzzer module stays on when it should be quiet, it's a "low level trigger" module: set `BUZZER_ACTIVE_LOW` to `true` in `src/buzzer/main.cpp`. Beep count, timing and repeat interval are constants at the top of the same file.
+
+---
+
+## Notifications (WiFi versions)
 
 - *Tree needs water* (high priority) when it goes low
 - *Tree STILL needs water* every 4 hours until it's filled

@@ -36,6 +36,8 @@ const uint32_t CHIRP_MS     = 5UL * 60 * 1000;      // buzzer chirp interval whi
 const uint32_t MUTE_MS      = 60UL * 60 * 1000;     // front button mute
 const uint32_t QR_SHOW_MS   = 60UL * 1000;
 const uint32_t UNPLUG_MS    = 15UL * 1000;          // USB gone this long -> alert
+const uint32_t DIM_MS       = 60UL * 1000;          // dim backlight after this idle while OK
+const uint8_t  BRIGHT       = 90, DIM = 25;
 
 const uint16_t C_BG    = 0x0000;
 const uint16_t C_GREEN = 0x07E0;
@@ -54,6 +56,7 @@ bool dry = false;
 uint32_t changedAt = 0, lastNag = 0, lastBeat = 0, lastChirp = 0;
 uint32_t mutedUntil = 0, qrUntil = 0, unpluggedAt = 0;
 bool unplugAlertSent = false;
+uint32_t lastActivity = 0;
 
 // ---------- helpers ----------
 
@@ -251,6 +254,7 @@ void startWifi() {
     WiFi.begin();
   }
   WiFi.setAutoReconnect(true);
+  WiFi.setSleep(true);                       // modem sleep between packets: big heat saver
 }
 
 // ---------- main ----------
@@ -258,12 +262,13 @@ void startWifi() {
 void setup() {
   auto cfg = M5.config();
   M5.begin(cfg);
+  setCpuFrequencyMhz(80);                    // plenty for this; 240 MHz just makes heat
   Serial.begin(115200);
   pinMode(PIN_FLOAT, INPUT_PULLUP);
   pinMode(PIN_FLOAT_ALT, INPUT_PULLUP);
 
   M5.Display.setRotation(1);
-  M5.Display.setBrightness(90);
+  M5.Display.setBrightness(BRIGHT);
   canvas.setColorDepth(16);
   canvas.createSprite(M5.Display.width(), M5.Display.height());
   M5.Speaker.setVolume(255);
@@ -285,6 +290,7 @@ void setup() {
 void loop() {
   M5.update();
   uint32_t now = millis();
+  if (M5.BtnA.isPressed() || M5.BtnB.isPressed()) lastActivity = now;
 
   // --- float switch with debounce ---
   bool raw = readDry();
@@ -372,7 +378,24 @@ void loop() {
     drawSubscribeQr();
   } else {
     qrUntil = 0;
-    if (!M5.BtnB.isPressed()) drawStatus();
+    // redraw 4x/s (enough for the flash + countdown) instead of every loop
+    static uint32_t lastDraw = 0;
+    if (!M5.BtnB.isPressed() && now - lastDraw >= 250) { drawStatus(); lastDraw = now; }
+  }
+
+  // --- backlight: full while LOW / recently touched, dim otherwise ---
+  static uint8_t level = 0;
+  uint8_t want = (dry || changedAt || qrUntil || now - lastActivity < DIM_MS) ? BRIGHT : DIM;
+  if (want != level) { M5.Display.setBrightness(want); level = want; }
+
+  // --- power/heat log ---
+  static uint32_t lastLog = 0;
+  if (now - lastLog > 30000) {
+    lastLog = now;
+    Serial.printf("power: pmic %.1fC  usb %.0fmA  batt %d%% %ldmA  vbus %dmV  wifi %s  float %d/%d\n",
+      M5.Power.Axp192.getInternalTemperature(), M5.Power.Axp192.getVBUSCurrent(), M5.Power.getBatteryLevel(),
+      (long)M5.Power.getBatteryCurrent(), M5.Power.getVBUSVoltage(),
+      WiFi.status() == WL_CONNECTED ? "up" : "down", digitalRead(PIN_FLOAT), digitalRead(PIN_FLOAT_ALT));
   }
   delay(50);
 }
