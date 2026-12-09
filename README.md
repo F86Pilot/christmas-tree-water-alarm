@@ -12,7 +12,7 @@ There are two versions:
 | Phone alerts | Makes its own random ntfy topic and shows a QR code to subscribe | You choose the topic in `secrets.h` |
 | Local alarm | Built-in buzzer chirps while the water is low | OLED + blue LED |
 | Buttons | Test alert, mute, show QR, reset WiFi | none |
-| Float hookup | Grove port, no soldering needed with a Grove adapter | Solder to two pins |
+| Float hookup | Plug-in jumper pins on the top header, no soldering | Solder to two pins |
 | Cost | ~$20 | ~$4 |
 
 ## Parts (both versions)
@@ -31,7 +31,14 @@ Set the float so it trips about an inch above the bottom of the trunk, so you ge
 
 ### Wiring
 
-Float switch to the **Grove port**: one wire to **G32**, the other to **GND** (black). Polarity doesn't matter. A Grove-to-screw-terminal adapter or a cut Grove cable avoids soldering.
+Use either connector; the firmware watches both:
+
+| | Float wire 1 | Float wire 2 |
+|---|---|---|
+| **Top header** (easiest: push male jumper pins into the sockets) | **G26** | **GND** |
+| **Grove port** (white 4-pin socket on the bottom) | **G32** | **GND** (black) |
+
+Polarity doesn't matter. Don't use G0: if the float is closed at power-on, the stick boots into programming mode. G36 has no pull-up.
 
 ### Flash
 
@@ -114,7 +121,7 @@ At the top of `src/m5stick/main.cpp` or `src/supermini/main.cpp`:
 
 | Constant | Default | |
 |---|---|---|
-| `PIN_FLOAT` | `32` / `3` | GPIO the float is on |
+| `PIN_FLOAT` | `26` (+ `32`) / `3` | GPIO the float is on |
 | `CLOSED_MEANS_DRY` | `true` | flip if your float is mounted the other way |
 | `DEBOUNCE_MS` | 30 s | how long a change must hold, so pouring doesn't trigger it |
 | `NAG_MS` | 4 h | repeat phone alert while low |

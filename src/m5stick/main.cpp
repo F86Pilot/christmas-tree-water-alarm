@@ -8,7 +8,8 @@
  *   - It makes its own random ntfy topic and shows a QR to subscribe.
  *   - The built-in buzzer chirps while the water is low, even with no WiFi.
  *
- * Float switch: Grove port, G32 + GND (internal pull-up).
+ * Float switch: top header G26 + GND, or Grove port G32 + GND (either works;
+ * internal pull-ups, so no resistor).
  *
  * Buttons:
  *   Front (M5) click       water low: mute buzzer 1 h   |  otherwise: send test alert
@@ -23,7 +24,8 @@
 #include <Preferences.h>
 #include <bootloader_random.h>
 
-#define PIN_FLOAT 32
+#define PIN_FLOAT      26   // top header
+#define PIN_FLOAT_ALT  32   // Grove port
 // Pin reads LOW when the switch is closed. true = float closes when the water is LOW.
 #define CLOSED_MEANS_DRY true
 
@@ -60,7 +62,7 @@ String ntfyUrl() { return "https://ntfy.sh/" + topic; }
 bool muted() { return mutedUntil && (int32_t)(mutedUntil - millis()) > 0; }
 
 bool readDry() {
-  bool closed = digitalRead(PIN_FLOAT) == LOW;
+  bool closed = digitalRead(PIN_FLOAT) == LOW || digitalRead(PIN_FLOAT_ALT) == LOW;
   return closed == CLOSED_MEANS_DRY;
 }
 
@@ -258,6 +260,7 @@ void setup() {
   M5.begin(cfg);
   Serial.begin(115200);
   pinMode(PIN_FLOAT, INPUT_PULLUP);
+  pinMode(PIN_FLOAT_ALT, INPUT_PULLUP);
 
   M5.Display.setRotation(1);
   M5.Display.setBrightness(90);
