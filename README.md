@@ -1,73 +1,126 @@
 # Christmas Tree Water Alarm
 
-A Christmas tree water alarm. A float switch sits in the tree stand; when the water drops, a tiny ESP32-C3 shows **LOW!** on its OLED and sends a push notification to your phone through [ntfy](https://ntfy.sh). No account, no server, no app to write.
+A float switch sits in the tree stand. When the water drops, the board shows **LOW!** and sends a push notification to your phone through [ntfy](https://ntfy.sh). There's no account, no server and no app to write.
 
-![Tree Water build: ESP32-C3 OLED board and float switch in a 3D-printed stand](docs/build.jpg)
+![Build: ESP32-C3 OLED board and float switch in a 3D-printed stand](docs/build.jpg)
 
-## Parts
+There are two versions:
+
+| | **M5StickC Plus** (easiest to give away) | **ESP32-C3 SuperMini** (cheapest) |
+|---|---|---|
+| WiFi setup | From a phone: it hosts its own setup network | WiFi details compiled into the firmware |
+| Phone alerts | Makes its own random ntfy topic and shows a QR code to subscribe | You choose the topic in `secrets.h` |
+| Local alarm | Built-in buzzer chirps while the water is low | OLED + blue LED |
+| Buttons | Test alert, mute, show QR, reset WiFi | none |
+| Float hookup | Grove port, no soldering needed with a Grove adapter | Solder to two pins |
+| Cost | ~$20 | ~$4 |
+
+## Parts (both versions)
 
 | Part | Notes |
 |---|---|
-| ESP32-C3 SuperMini with 0.42" OLED (72×40) | The version with the screen built on. OLED is on SDA=GPIO5, SCL=GPIO6. |
-| Stainless float switch, 2-wire | [This one on Amazon](https://www.amazon.com/dp/B01M0I603M). Any normally-open/closed reed float works. |
-| 3D-printed stand | [`hardware/float-sensor-stand.stl`](hardware/float-sensor-stand.stl), holds the float upright in the stand (about 54 × 62 × 89 mm). |
+| Stainless float switch, 2-wire | [This one on Amazon](https://www.amazon.com/dp/B01M0I603M). Any reed float switch works. |
+| 3D-printed stand | [`hardware/float-sensor-stand.stl`](hardware/float-sensor-stand.stl) holds the float upright in the tree stand (about 54 × 62 × 89 mm). |
 | USB-C cable + 5 V wall adapter | Keep the board out of the water; only the float gets wet. |
 
-## Wiring
+Set the float so it trips about an inch above the bottom of the trunk, so you get warned before the cut end dries out and seals over.
+
+---
+
+## M5StickC Plus version
+
+### Wiring
+
+Float switch to the **Grove port**: one wire to **G32**, the other to **GND** (black). Polarity doesn't matter. A Grove-to-screw-terminal adapter or a cut Grove cable avoids soldering.
+
+### Flash
+
+```bash
+pio run -e m5stick -t upload
+```
+
+No secrets file is needed. Every stick you flash gets its own setup network name and its own ntfy topic.
+
+### First-time setup (what the recipient does)
+
+1. Plug it in. The screen shows a QR code and **"join WiFi TreeAlarm-XXXX"**.
+2. Scan the QR code with a phone camera, or join that network in WiFi settings. A setup page pops up.
+3. Tap **Configure WiFi**, pick the home network, type the password, and save. The stick connects and shows **OK**.
+4. Hold the **front (M5) button** for 1.5 s. A QR code for phone alerts appears. Install the free **ntfy** app, tap **+**, and subscribe to the name shown, or scan the code. Anyone in the house can subscribe.
+5. Press the front button once to send a **test alert**.
+
+### Buttons
+
+| Button | Does |
+|---|---|
+| Front (M5), press | Water low: mute the buzzer for 1 hour. Otherwise: send a test alert |
+| Front (M5), hold 1.5 s | Show the ntfy subscribe QR code (press again to close) |
+| Side, hold 5 s | Forget WiFi and go back to setup (new house, new router) |
+
+### Behavior
+
+- **Screen:** green `OK`, or `LOW!` flashing red. A countdown appears in the corner while a change is being confirmed. `no wifi` and `BATTERY nn%` show when relevant.
+- **Buzzer:** three beeps when the water goes low, then a chirp every 5 minutes until it's filled or muted. It works with no WiFi at all.
+- **If the WiFi is down at boot**, it waits 3 minutes on the setup page, then runs offline (buzzer still works) and keeps retrying.
+- **Unplugged:** sends a "Tree alarm unplugged" alert and keeps running on its small battery for a while.
+
+---
+
+## ESP32-C3 SuperMini version
+
+Board: ESP32-C3 SuperMini with the 0.42" OLED (72×40) built on. OLED is on SDA=GPIO5, SCL=GPIO6.
+
+### Wiring
 
 | Float wire | ESP32-C3 |
 |---|---|
 | Either wire | **GPIO 3** |
-| The other wire | **GND** |
+| The other wire | **GND** (`G` / `GD`) |
 
-Polarity doesn't matter. The firmware uses the internal pull-up, so no resistor is needed.
+### Setup
 
-Set the float so it trips about an inch above the bottom of the trunk: you get warned before the cut end dries out and seals over.
-
-## Setup
-
-1. Install [PlatformIO](https://platformio.org/install/cli).
-2. Copy `src/secrets.example.h` to `src/secrets.h` and fill in:
+1. Copy `src/secrets.example.h` to `src/secrets.h` and fill in:
    - your WiFi name and password (2.4 GHz)
-   - an ntfy topic name. **Make it random and hard to guess**: anyone who knows it can read and post to it. Something like `tree-water-` plus a few random characters.
-3. Plug in the board and flash it:
+   - an ntfy topic name. **Make it random and hard to guess**, because anyone who knows it can read and post to it.
+2. Flash it:
    ```bash
-   pio run -t upload
+   pio run -e supermini -t upload
    ```
-4. On your phone, install the **ntfy** app (iOS / Android), tap **+**, and subscribe to your topic. Anyone else in the house can subscribe to the same topic.
+3. On your phone, install **ntfy**, tap **+**, and subscribe to your topic.
 
-Within a few seconds of booting you should get **"Tree monitor online"**.
+**Screen:** `OK`, or a flashing inverted `LOW!`, with a countdown in the corner while a change is being confirmed and `!wifi` if WiFi drops. The **blue LED** blinks while the water is low.
 
-## What it does
+The WiFi transmit power is turned down to 8.5 dBm because many C3 SuperMini boards are unreliable at full power.
 
-- **Screen:** `OK`, or a flashing inverted `LOW!`. A countdown appears in the corner as soon as the switch changes; the state only flips after it has held for 30 s, so pouring water doesn't set it off. `!wifi` shows if WiFi drops.
-- **Blue LED** blinks while the water is low.
-- **Notifications:**
-  - *Tree needs water* (high priority) when it goes low
-  - *Tree STILL needs water* every 4 hours until it's filled
-  - *Tree watered* (low priority) when it's back up
-  - *Tree monitor online* at boot
-  - a silent daily heartbeat; if it stops, the board is off or offline
+---
 
-You don't need to be on the same network as the board to get alerts: they go through ntfy.sh like any other push notification.
+## Notifications (both versions)
+
+- *Tree needs water* (high priority) when it goes low
+- *Tree STILL needs water* every 4 hours until it's filled
+- *Tree watered* (low priority) when it's back up
+- *Tree monitor online* at boot
+- a silent daily heartbeat; if it stops, the board is off or offline
+
+You don't need to be on the same network as the board to get alerts: they go through ntfy.sh like any other push notification. Nothing depends on a server you run.
 
 ## Testing
 
-Put the float in a glass of water, then lower the level (or bridge GPIO 3 to GND for 30+ seconds). The screen should count down, switch to `LOW!`, and your phone should buzz. If it does the opposite, flip the float over on its stem, or change `CLOSED_MEANS_DRY` in `src/main.cpp`.
+Put the float in a glass of water, then lower the level, or short the float pin to GND for 30+ seconds. The screen should count down and switch to `LOW!`, and your phone should buzz. If it does the opposite, flip the float over on its stem, or change `CLOSED_MEANS_DRY`.
 
 ## Tweaks
 
-All in `src/main.cpp`:
+At the top of `src/m5stick/main.cpp` or `src/supermini/main.cpp`:
 
 | Constant | Default | |
 |---|---|---|
-| `PIN_FLOAT` | `3` | GPIO the float is on |
+| `PIN_FLOAT` | `32` / `3` | GPIO the float is on |
 | `CLOSED_MEANS_DRY` | `true` | flip if your float is mounted the other way |
-| `DEBOUNCE_MS` | 30 s | how long a change must hold |
-| `NAG_MS` | 4 h | repeat alert while low |
+| `DEBOUNCE_MS` | 30 s | how long a change must hold, so pouring doesn't trigger it |
+| `NAG_MS` | 4 h | repeat phone alert while low |
 | `HEARTBEAT_MS` | 24 h | silent "still alive" ping |
-
-The WiFi transmit power is turned down to 8.5 dBm because many C3 SuperMini boards are unreliable at full power.
+| `CHIRP_MS` | 5 min | M5Stick buzzer interval while low |
+| `MUTE_MS` | 1 h | M5Stick mute length |
 
 ## License
 
