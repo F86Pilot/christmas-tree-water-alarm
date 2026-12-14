@@ -1,12 +1,17 @@
 # Christmas Tree Water Alarm
 
-A float switch sits in the tree stand. When the water drops, the board shows **LOW!** and sends a push notification to your phone through [ntfy](https://ntfy.sh). There's no account, no server and no app to write.
+A float switch sits in the tree stand. When the water drops, the alarm lets you know.
 
 ![Build: ESP32-C3 OLED board and float switch in a 3D-printed stand](docs/build.jpg)
 
-There are three versions (the simplest, a buzzer with no WiFi, is [at the end](#offline-buzzer-version)):
+There are **two versions**:
 
-| | **M5StickC Plus** (easiest to give away) | **ESP32-C3 SuperMini** (cheapest) |
+1. **[WiFi alerts](#esp32-c3-supermini-version)**: sends a push notification to your phone through [ntfy](https://ntfy.sh), with no account, no server and no app to write. It runs on either board in the table below.
+2. **[Offline buzzer](#offline-buzzer-version)**: no WiFi, no phone, nothing to set up. A $4 board beeps in the room until someone waters the tree. The easiest one to give away.
+
+Boards for the WiFi version:
+
+| | **M5StickC Plus** (WiFi setup from a phone) | **ESP32-C3 SuperMini** (cheapest) |
 |---|---|---|
 | WiFi setup | From a phone: it hosts its own setup network | WiFi details compiled into the firmware |
 | Phone alerts | Makes its own random ntfy topic and shows a QR code to subscribe | You choose the topic in `secrets.h` |
@@ -15,7 +20,7 @@ There are three versions (the simplest, a buzzer with no WiFi, is [at the end](#
 | Float hookup | Plug-in jumper pins on the top header, no soldering | Solder to two pins |
 | Cost | ~$20 | ~$4 |
 
-## Parts (both versions)
+## Parts (all versions)
 
 | Part | Notes |
 |---|---|
