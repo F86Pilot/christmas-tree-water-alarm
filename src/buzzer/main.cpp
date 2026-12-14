@@ -9,7 +9,8 @@
  *                  (or a 3-pin buzzer module: VCC->3V3, GND->GND, I/O->GPIO 4)
  *
  * Behavior:
- *   water low (held 30 s)  -> 10 beeps right away, then 10 beeps every 3 minutes
+ *   water low (held 30 s)  -> 5 quick beeps right away, every 2 minutes for the
+ *                             first 10 minutes, then every 10 minutes
  *   BOOT button            -> while low: mute for 1 hour | otherwise: test beep
  */
 #include <Arduino.h>
@@ -26,15 +27,17 @@
 #define BUZZER_ACTIVE_LOW false   // true for "low level trigger" buzzer modules
 
 const uint32_t DEBOUNCE_MS = 30UL * 1000;       // ignore sloshing while pouring
-const uint32_t REPEAT_MS   = 3UL * 60 * 1000;   // beep series every 3 minutes
+const uint32_t FAST_MS     = 2UL * 60 * 1000;   // repeat every 2 minutes...
+const uint32_t FAST_FOR_MS = 10UL * 60 * 1000;  // ...for the first 10 minutes low
+const uint32_t SLOW_MS     = 10UL * 60 * 1000;  // then every 10 minutes
 const uint32_t MUTE_MS     = 60UL * 60 * 1000;  // BOOT button mute
-const int      BEEPS       = 10;                // beeps per series
-const int      BEEP_ON_MS  = 150, BEEP_OFF_MS = 150;
+const int      BEEPS       = 5;                 // quick beeps per series
+const int      BEEP_ON_MS  = 80,  BEEP_OFF_MS = 120;
 
 U8G2_SSD1306_72X40_ER_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SDA);
 
 bool dry = false;
-uint32_t changedAt = 0, lastSeries = 0, mutedUntil = 0;
+uint32_t changedAt = 0, lastSeries = 0, mutedUntil = 0, lowSince = 0;
 
 // --- non-blocking beep series ---
 int beepsLeft = 0;
@@ -97,7 +100,7 @@ void setup() {
 
   dry = readDry();
   startSeries(dry ? BEEPS : 1);          // one chirp = "I'm alive and the buzzer works"
-  lastSeries = millis();
+  lastSeries = lowSince = millis();
 }
 
 void loop() {
@@ -111,15 +114,16 @@ void loop() {
       dry = raw;
       changedAt = 0;
       Serial.println(dry ? "water LOW" : "water OK");
-      if (dry) { mutedUntil = 0; startSeries(BEEPS); lastSeries = now; }
-      else     { beepsLeft = 0; buzzer(false); startSeries(2); }   // two chirps = thanks
+      if (dry) { mutedUntil = 0; startSeries(BEEPS); lastSeries = lowSince = now; }
+      else     { beepsLeft = 0; buzzer(false); startSeries(3); }   // three chirps = thanks
     }
   } else {
     changedAt = 0;
   }
 
-  // repeat every 3 minutes while low
-  if (dry && !muted() && now - lastSeries >= REPEAT_MS) { startSeries(BEEPS); lastSeries = now; }
+  // repeat while low: every 2 min for the first 10 min, then every 10 min
+  uint32_t every = now - lowSince < FAST_FOR_MS ? FAST_MS : SLOW_MS;
+  if (dry && !muted() && now - lastSeries >= every) { startSeries(BEEPS); lastSeries = now; }
 
   // BOOT button: mute while low, test beep otherwise
   static bool lastBtn = false;

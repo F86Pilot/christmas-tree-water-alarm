@@ -97,9 +97,11 @@ Board: ESP32-C3 SuperMini with the 0.42" OLED (72×40) built on. OLED is on SDA=
    ```
 3. On your phone, install **ntfy**, tap **+**, and subscribe to your topic.
 
-**Screen:** `OK`, or a flashing inverted `LOW!`, with a countdown in the corner while a change is being confirmed and `!wifi` if WiFi drops. The **blue LED** blinks while the water is low.
+**Screen:** `OK`, or a flashing inverted `LOW!`, with WiFi signal bars in the corner (4 = strong, 1 = unreliable, about -82 to -76 dBm), a countdown (e.g. `24s`) while a change is being confirmed, and `!wifi` if WiFi drops. The **blue LED** blinks while the water is low.
 
-The WiFi transmit power is turned down to 8.5 dBm because many C3 SuperMini boards are unreliable at full power.
+The WiFi transmit power is set to 15 dBm, below the 19.5 dBm maximum, because many C3 SuperMini boards are unreliable at full power. If you have signal trouble, `TX_POWER` is at the top of `src/supermini/main.cpp`.
+
+**If WiFi drops,** it retries every 30 seconds and reboots itself after 10 minutes offline. An alert that couldn't be sent is kept and sent as soon as WiFi is back.
 
 ---
 
@@ -118,8 +120,8 @@ pio run -e buzzer -t upload
 ```
 
 - **At power-on:** one chirp, which means the buzzer works.
-- **Water low (held 30 s):** 10 beeps right away, then 10 beeps **every 3 minutes** until it's filled. The OLED flashes `LOW!` and the blue LED blinks.
-- **Refilled:** two chirps, then quiet.
+- **Water low (held 30 s):** 5 quick beeps right away, repeated **every 2 minutes for the first 10 minutes**, then **every 10 minutes** until it's filled. The OLED flashes `LOW!` and the blue LED blinks.
+- **Refilled:** three chirps, then quiet.
 - **BOOT button:** while low, mutes for 1 hour. Otherwise, sends a test beep.
 
 If your buzzer module stays on when it should be quiet, it's a "low level trigger" module: set `BUZZER_ACTIVE_LOW` to `true` in `src/buzzer/main.cpp`. Beep count, timing and repeat interval are constants at the top of the same file.

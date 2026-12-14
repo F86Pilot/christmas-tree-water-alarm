@@ -24,11 +24,19 @@
 const uint32_t DEBOUNCE_MS  = 30UL * 1000;            // ignore sloshing while pouring
 const uint32_t NAG_MS       = 4UL * 3600 * 1000;      // repeat alert while dry
 const uint32_t HEARTBEAT_MS = 24UL * 3600 * 1000;     // daily "still alive"
+const uint32_t RESTART_MS   = 10UL * 60 * 1000;       // reboot if WiFi is down this long
+const uint32_t RETRY_MS     = 30UL * 1000;            // retry a failed alert / reconnect
+// 8.5 dBm was too weak at the tree; 15 dBm is a middle ground (max is 19.5).
+const wifi_power_t TX_POWER = WIFI_POWER_15dBm;
 
 U8G2_SSD1306_72X40_ER_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SDA);
 
 bool dry = false;
-uint32_t changedAt = 0, lastNag = 0, lastBeat = 0;
+uint32_t changedAt = 0, lastNag = 0, lastBeat = 0, offlineSince = 0, lastRetry = 0;
+
+// The latest alert that didn't go through; sent once WiFi is back.
+struct Alert { const char *title, *msg, *prio, *tags; };
+Alert pending = {nullptr};
 
 bool readDry() {
   bool closed = digitalRead(PIN_FLOAT) == LOW;
@@ -50,12 +58,26 @@ bool notify(const char* title, const char* msg, const char* prio, const char* ta
   return code == 200;
 }
 
+// Alerts about the water must not be lost: if one fails, keep it and retry.
+void alert(const char* title, const char* msg, const char* prio, const char* tags) {
+  pending = {title, msg, prio, tags};
+  if (notify(title, msg, prio, tags)) pending.title = nullptr;
+}
+
 void draw() {
   oled.clearBuffer();
   oled.setFont(u8g2_font_5x7_tr);
   oled.drawStr(0, 7, "tree water");
   if (WiFi.status() != WL_CONNECTED) oled.drawStr(52, 7, "!wifi");
-  else if (changedAt) {                      // switch changed, waiting out debounce
+  else if (!changedAt) {                     // WiFi signal as 0-4 bars, like a phone
+    int rssi = WiFi.RSSI();
+    int bars = rssi >= -60 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : rssi >= -82 ? 1 : 0;
+    for (int i = 0; i < 4; i++) {
+      int h = 2 + i * 2, x = 61 + i * 3;       // heights 2,4,6,8 px
+      if (i < bars) oled.drawBox(x, 8 - h, 2, h);
+      else          oled.drawHLine(x, 7, 2);   // empty bar: just a dot on the baseline
+    }
+  } else {                      // switch changed, waiting out debounce
     char t[6];
     snprintf(t, sizeof t, "%lus", (unsigned long)((DEBOUNCE_MS - (millis() - changedAt)) / 1000 + 1));
     oled.drawStr(72 - oled.getStrWidth(t), 7, t);
@@ -88,16 +110,18 @@ void setup() {
   oled.sendBuffer();
 
   WiFi.mode(WIFI_STA);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);      // C3 SuperMinis are flaky at full power
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setTxPower(TX_POWER);               // after begin(), or the core resets it
   for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) delay(500);
+  Serial.printf("wifi %s, rssi %d dBm\n",
+                WiFi.status() == WL_CONNECTED ? "connected" : "NOT connected", (int)WiFi.RSSI());
 
   dry = readDry();
   notify("Tree monitor online", dry ? "Water is LOW right now" : "Water level OK",
          "low", "christmas_tree");
   if (dry) {
-    notify("Tree needs water", "Water level is low", "high", "christmas_tree,droplet");
+    alert("Tree needs water", "Water level is low", "high", "christmas_tree,droplet");
     lastNag = millis();
   }
   lastBeat = millis();
@@ -117,10 +141,10 @@ void loop() {
       dry = raw;
       changedAt = 0;
       if (dry) {
-        notify("Tree needs water", "Water level is low", "high", "christmas_tree,droplet");
+        alert("Tree needs water", "Water level is low", "high", "christmas_tree,droplet");
         lastNag = millis();
       } else {
-        notify("Tree watered", "Water level OK again. Thanks!", "low", "christmas_tree,white_check_mark");
+        alert("Tree watered", "Water level OK again. Thanks!", "low", "christmas_tree,white_check_mark");
       }
     }
   } else {
@@ -128,7 +152,7 @@ void loop() {
   }
 
   if (dry && millis() - lastNag > NAG_MS) {
-    notify("Tree STILL needs water", "Water has been low for a while", "high", "christmas_tree,warning");
+    alert("Tree STILL needs water", "Water has been low for a while", "high", "christmas_tree,warning");
     lastNag = millis();
   }
   if (millis() - lastBeat > HEARTBEAT_MS) {
@@ -136,9 +160,22 @@ void loop() {
     lastBeat = millis();
   }
 
+  // WiFi recovery: retry every 30 s; if it's been down 10 minutes, reboot.
+  // After the reboot it re-reads the float and sends anything still due.
   if (WiFi.status() != WL_CONNECTED) {
-    static uint32_t lastRetry = 0;
-    if (millis() - lastRetry > 30000) { WiFi.reconnect(); lastRetry = millis(); }
+    if (!offlineSince) { offlineSince = millis(); Serial.println("wifi lost"); }
+    if (millis() - offlineSince > RESTART_MS) { Serial.println("wifi down 10 min, rebooting"); delay(100); ESP.restart(); }
+    if (millis() - lastRetry > RETRY_MS) {
+      WiFi.reconnect();
+      WiFi.setTxPower(TX_POWER);
+      lastRetry = millis();
+    }
+  } else {
+    if (offlineSince) { Serial.printf("wifi back, rssi %d dBm\n", (int)WiFi.RSSI()); offlineSince = 0; }
+    if (pending.title && millis() - lastRetry > RETRY_MS) {   // send the alert we missed
+      lastRetry = millis();
+      if (notify(pending.title, pending.msg, pending.prio, pending.tags)) pending.title = nullptr;
+    }
   }
 
   digitalWrite(PIN_LED, dry && (millis() / 500) % 2 ? LOW : HIGH);
